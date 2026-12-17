@@ -407,6 +407,8 @@
     cursor:pointer;
   }
 
+  .update-toast{position:fixed;left:50%;top:calc(12px + env(safe-area-inset-top));transform:translate(-50%,-20px);z-index:100;background:#1b7a3d;color:#fff;font-size:14px;font-weight:bold;padding:9px 18px;border-radius:20px;box-shadow:0 4px 12px rgba(0,0,0,0.25);opacity:0;transition:opacity .3s,transform .3s;pointer-events:none;white-space:nowrap;}
+  .update-toast.show{opacity:1;transform:translate(-50%,0);}
 </style>
 </head>
 <body>
@@ -899,9 +901,35 @@ loadManual();
 render();
 setInterval(render, 1000);
 // アプリに戻った瞬間・画面に戻った瞬間に更新
-document.addEventListener('visibilitychange', () => { if(!document.hidden){ loadManual(); render(); } });
+document.addEventListener('visibilitychange', () => { if(!document.hidden){ loadManual(); render(); checkUpdate(); } });
 window.addEventListener('pageshow', () => { loadManual(); render(); });
 window.addEventListener('focus', () => { loadManual(); render(); });
+
+// 更新の自動反映：公開中のページが新しくなったら読み込み直す
+// （サーバーのETagを、起動時・画面に戻ったとき・2分ごとに確かめる）
+let pageTag = null;
+async function checkUpdate(){
+  try{
+    const r = await fetch(location.pathname, {method:'HEAD', cache:'no-store'});
+    if(!r.ok) return;
+    const tag = r.headers.get('etag') || r.headers.get('last-modified');
+    if(!tag) return;
+    if(pageTag === null){ pageTag = tag; return; }
+    if(tag !== pageTag){ try{ sessionStorage.setItem('justUpdated','1'); }catch(e){} location.reload(); }
+  }catch(e){}
+}
+// 新しい版に読み込み直した直後に「更新しました」を一瞬出す
+(function(){
+  let f = null; try{ f = sessionStorage.getItem('justUpdated'); sessionStorage.removeItem('justUpdated'); }catch(e){}
+  if(!f) return;
+  const t = document.createElement('div'); t.className = 'update-toast'; t.textContent = '✅ 最新の版に更新しました';
+  document.body.appendChild(t);
+  requestAnimationFrame(() => requestAnimationFrame(() => t.classList.add('show')));
+  setTimeout(() => t.classList.remove('show'), 2500);
+  setTimeout(() => t.remove(), 3000);
+})();
+checkUpdate();
+setInterval(() => { if(document.visibilityState === 'visible') checkUpdate(); }, 120000);
 </script>
 
 </body>
