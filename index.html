@@ -539,23 +539,92 @@ function trainIcon(type){
   return '<span class="train-chip">' + svg + '</span>';
 }
 
-// ---- 2026年の祝日（MM-DD） ----
-const holidays2026 = [
-  '01-01','01-12','02-11','02-23','03-20','04-29',
-  '05-03','05-04','05-05','05-06','07-20','08-11',
-  '09-21','09-22','09-23','10-12','11-03','11-23'
-];
-
-let manualHoliday = false;
-
-function autoIsHoliday(date){
-  const day = date.getDay(); // 0=Sun,6=Sat
-  if(day === 0 || day === 6) return true;
-  if(date.getFullYear() === 2026){
-    const mmdd = String(date.getMonth()+1).padStart(2,'0') + '-' + String(date.getDate()).padStart(2,'0');
-    if(holidays2026.includes(mmdd)) return true;
+// ---- 祝日の計算（2020年以降の祝日法に基づく。振替休日・国民の休日を含む） ----
+function nthMonday(y, m, n){ // m: 1-12
+  const first = new Date(y, m-1, 1).getDay();
+  return 1 + ((8 - first) % 7) + (n-1)*7;
+}
+function baseHolidays(y){
+  const d = (m, day) => m*100 + day;
+  const shunbun = Math.floor(20.8431 + 0.242194*(y-1980) - Math.floor((y-1980)/4));
+  const shubun  = Math.floor(23.2488 + 0.242194*(y-1980) - Math.floor((y-1980)/4));
+  return new Set([
+    d(1,1), d(1,nthMonday(y,1,2)), d(2,11), d(2,23), d(3,shunbun), d(4,29),
+    d(5,3), d(5,4), d(5,5), d(7,nthMonday(y,7,3)), d(8,11),
+    d(9,nthMonday(y,9,3)), d(9,shubun), d(10,nthMonday(y,10,2)), d(11,3), d(11,23)
+  ]);
+}
+const holidayCache = {};
+function holidaysOf(y){
+  if(holidayCache[y]) return holidayCache[y];
+  const base = baseHolidays(y);
+  const all = new Set(base);
+  const key = dt => (dt.getMonth()+1)*100 + dt.getDate();
+  const isBase = dt => dt.getFullYear() === y && base.has(key(dt));
+  for(let dt = new Date(y,0,1); dt.getFullYear() === y; dt.setDate(dt.getDate()+1)){
+    // 振替休日：日曜の祝日の後、最初の祝日でない日
+    if(isBase(dt) && dt.getDay() === 0){
+      const sub = new Date(dt);
+      do { sub.setDate(sub.getDate()+1); } while(isBase(sub));
+      if(sub.getFullYear() === y) all.add(key(sub));
+    }
+    // 国民の休日：祝日に挟まれた日
+    if(!isBase(dt) && dt.getDay() !== 0){
+      const prev = new Date(dt); prev.setDate(dt.getDate()-1);
+      const next = new Date(dt); next.setDate(dt.getDate()+1);
+      if(isBase(prev) && isBase(next)) all.add(key(dt));
+    }
   }
-  return false;
+  holidayCache[y] = all;
+  return all;
+}
+function isNationalHoliday(date){
+  return holidaysOf(date.getFullYear()).has((date.getMonth()+1)*100 + date.getDate());
+}
+
+// ---- 年末年始（毎年12/29〜1/3は休日ダイヤ） ----
+function isYearEnd(date){
+  const m = date.getMonth()+1, d = date.getDate();
+  return (m === 12 && d >= 29) || (m === 1 && d <= 3);
+}
+// ---- 特例日（公式のお知らせで休日ダイヤになる日。YYYY-MM-DD） ----
+const extraHolidayDates = [
+  '2027-01-04' // 2026-27年末年始：12/29〜1/4が休日ダイヤ（公式お知らせ 2026/12/8）
+];
+function dateKey(date){
+  return date.getFullYear() + '-' + String(date.getMonth()+1).padStart(2,'0') + '-' + String(date.getDate()).padStart(2,'0');
+}
+
+// 休日ダイヤの理由（平日ダイヤならnull）
+function autoHolidayReason(date){
+  const day = date.getDay(); // 0=Sun,6=Sat
+  if(isYearEnd(date) || extraHolidayDates.includes(dateKey(date))) return '年末年始';
+  if(isNationalHoliday(date)) return '祝日';
+  if(day === 0) return '日曜';
+  if(day === 6) return '土曜';
+  return null;
+}
+function autoIsHoliday(date){
+  return autoHolidayReason(date) !== null;
+}
+
+// ---- 手動の休日ダイヤ（押した日だけ有効。日付が変わると自動に戻る） ----
+const MANUAL_KEY = 'bus125-manual-holiday-date';
+let manualHoliday = false;
+let manualDateCache = null;
+function loadManual(){
+  let saved = null;
+  try { saved = localStorage.getItem(MANUAL_KEY); } catch(e){}
+  const today = dateKey(new Date());
+  if(saved === today){
+    manualHoliday = true;
+    manualDateCache = today;
+  } else {
+    manualHoliday = false;
+    if(saved){ try { localStorage.removeItem(MANUAL_KEY); } catch(e){} }
+  }
+  document.getElementById('overrideBtn').classList.toggle('on', manualHoliday);
+  document.body.classList.toggle('manual-mode', manualHoliday);
 }
 
 function isHoliday(date){
@@ -598,6 +667,11 @@ function toggleGymPanel(){
 
 function toggleOverride(){
   manualHoliday = !manualHoliday;
+  try {
+    manualDateCache = dateKey(new Date());
+    if(manualHoliday) localStorage.setItem(MANUAL_KEY, manualDateCache);
+    else localStorage.removeItem(MANUAL_KEY);
+  } catch(e){}
   const btn = document.getElementById('overrideBtn');
   btn.classList.toggle('on', manualHoliday);
   document.body.classList.toggle('manual-mode', manualHoliday);
@@ -606,12 +680,16 @@ function toggleOverride(){
 
 function render(){
   const now = new Date();
+  if(manualHoliday && dateKey(now) !== manualDateCache) loadManual(); // 日付が変わったら自動に戻す
   const nowMin = now.getHours()*60 + now.getMinutes();
+  const nowSec = nowMin*60 + now.getSeconds();
   const holiday = isHoliday(now);
-  const auto = autoIsHoliday(now);
+  const reason = autoHolidayReason(now);
+  const auto = reason !== null;
 
   let badgeClass = holiday ? 'holiday' : 'weekday';
   let badgeText = holiday ? '休日ダイヤ' : '平日ダイヤ';
+  if(reason === '祝日' || reason === '年末年始') badgeText += '（' + reason + '）';
   if(manualHoliday && !auto){
     badgeClass = 'manual';
     badgeText = '手動で休日ダイヤ';
@@ -646,10 +724,19 @@ function render(){
   for(let i=0; i<2; i++){
     if(upcoming[i] === undefined) break;
     const diff = upcoming[i] - nowMin;
+    const diffSec = upcoming[i]*60 - nowSec;
+    let minsText;
+    if(diffSec <= 0){
+      minsText = 'まもなく発車';
+    } else if(diffSec < 180){
+      minsText = 'あと ' + Math.floor(diffSec/60) + '分' + String(diffSec%60).padStart(2,'0') + '秒';
+    } else {
+      minsText = 'あと ' + diff + ' 分';
+    }
     html += '<div class="next-card ' + (i===0?'first':'') + '">' +
       '<div class="label">' + labels[i] + '</div>' +
       '<div class="time">' + fmt(upcoming[i]) + '</div>' +
-      '<div class="mins">あと ' + diff + ' 分</div>' +
+      '<div class="mins">' + minsText + '</div>' +
       '</div>';
   }
   cardsEl.innerHTML = html;
@@ -808,8 +895,13 @@ function selectLeg(id){
 
 buildButtons();
 buildThumbs();
+loadManual();
 render();
-setInterval(render, 15000);
+setInterval(render, 1000);
+// アプリに戻った瞬間・画面に戻った瞬間に更新
+document.addEventListener('visibilitychange', () => { if(!document.hidden){ loadManual(); render(); } });
+window.addEventListener('pageshow', () => { loadManual(); render(); });
+window.addEventListener('focus', () => { loadManual(); render(); });
 </script>
 
 </body>
