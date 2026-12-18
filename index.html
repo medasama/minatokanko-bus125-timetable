@@ -151,6 +151,14 @@
     padding:1px 2px;
     font-size:15px;
   }
+  .road .bus span{display:inline-block;}
+  /* 選んだ方向へバスを走らせる（絵文字のバスは左向きなので、右へ走るときは反転） */
+  .route-row.dir-right .road .bus{animation:busRight 1.6s ease-in-out infinite;}
+  .route-row.dir-left .road .bus{animation:busLeft 1.6s ease-in-out infinite;}
+  .route-row.dir-right .road .bus span{transform:scaleX(-1);}
+  @keyframes busRight{0%{transform:translateX(-20px);opacity:0}20%{opacity:1}80%{opacity:1}100%{transform:translateX(20px);opacity:0}}
+  @keyframes busLeft{0%{transform:translateX(20px);opacity:0}20%{opacity:1}80%{opacity:1}100%{transform:translateX(-20px);opacity:0}}
+  @media (prefers-reduced-motion:reduce){.route-row.dir-right .road .bus,.route-row.dir-left .road .bus{animation:none;opacity:1;}}
   .leg-btn{
     background:var(--card);
     border:2px solid #d9dee3;
@@ -792,7 +800,7 @@ function buildButtons(){
     const type = legs.find(x => x.id === pair[0]).type;
     return '<div class="route-row">' +
       renderBtn(pair[0]) +
-      '<div class="road" style="--road-color:' + roadColor[type] + '"><span class="bus">🚌</span></div>' +
+      '<div class="road" style="--road-color:' + roadColor[type] + '"><span class="bus"><span>🚌</span></span></div>' +
       renderBtn(pair[1]) +
       '</div>';
   }).join('<div style="height:14px"></div>');
@@ -887,11 +895,21 @@ function touchDistance(touches){
   });
 })();
 
+// 選んだ区間の段で、行き先の方向へバスを走らせる（左のボタン→右へ、右のボタン→左へ）
+function showDirection(id){
+  document.querySelectorAll('.route-row').forEach(r => r.classList.remove('dir-right','dir-left'));
+  const btn = document.querySelector('.leg-btn[data-id="' + id + '"]'); if(!btn) return;
+  const row = btn.closest('.route-row');
+  const k = [...row.querySelectorAll('.leg-btn')].indexOf(btn);
+  row.classList.add(k === 0 ? 'dir-right' : 'dir-left');
+}
+
 function selectLeg(id){
   selectedLeg = id;
   document.querySelectorAll('.leg-btn').forEach(b => {
     b.classList.toggle('active', b.dataset.id === id);
   });
+  showDirection(id);
   render();
 }
 
