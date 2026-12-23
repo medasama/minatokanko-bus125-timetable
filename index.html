@@ -182,6 +182,8 @@
     font-size:18px;
     margin-bottom:5px;
   }
+  /* 「行き」は1文字増えるので、折り返しでボタンの高さが変わらないよう少し小さくする */
+  .leg-btn .stop-label.dest{font-size:15px;line-height:25px;}
   .leg-btn .route-line{
     display:flex;
     align-items:center;
@@ -788,7 +790,8 @@ function buildButtons(){
     const l = legs.find(x => x.id === id);
     const kw = keyword[l.type];
     const stopHasKw = l.stopLabel.includes(kw);
-    const stopHtml = stopHasKw ? (l.stopLabel + trainIcon(l.type)) : l.stopLabel;
+    const label = '<span class="stop-label">' + l.stopLabel + '</span>';
+    const stopHtml = stopHasKw ? (label + trainIcon(l.type)) : label;
     const routeHtml = stopHasKw ? l.shortRoute : (l.shortRoute + trainIcon(l.type));
     return '<div class="leg-btn color-' + l.type + '" data-id="' + l.id + '" onclick="selectLeg(\'' + l.id + '\')">' +
       '<span class="stop-name">' + stopHtml + '</span>' +
@@ -904,12 +907,25 @@ function showDirection(id){
   row.classList.add(k === 0 ? 'dir-right' : 'dir-left');
 }
 
+// 選んだ区間の段だけ、反対側のボタンを「○○行き」にする（ほかは「○○発」）
+function updateStopLabels(id){
+  const pair = buttonRows.find(p => p.includes(id)) || [];
+  document.querySelectorAll('.leg-btn').forEach(b => {
+    const l = legs.find(x => x.id === b.dataset.id);
+    const isDest = pair.includes(l.id) && l.id !== id;
+    const label = b.querySelector('.stop-label');
+    label.classList.toggle('dest', isDest);
+    label.textContent = isDest ? l.stopLabel.replace(/発$/, '行き') : l.stopLabel;
+  });
+}
+
 function selectLeg(id){
   selectedLeg = id;
   document.querySelectorAll('.leg-btn').forEach(b => {
     b.classList.toggle('active', b.dataset.id === id);
   });
   showDirection(id);
+  updateStopLabels(id);
   render();
 }
 
